@@ -23,6 +23,7 @@ heuristic classification is used.
 """
 
 import asyncio
+import atexit
 import base64
 import json
 import hashlib
@@ -102,6 +103,18 @@ def detection_pool() -> ThreadPoolExecutor:
         if _detection_pool is None:
             _detection_pool = ThreadPoolExecutor(DETECTION_WORKERS, thread_name_prefix="face-detection")
         return _detection_pool
+
+
+def shutdown_detection_pool(wait: bool = True) -> None:
+    global _detection_pool
+    with _detection_pool_lock:
+        pool = _detection_pool
+        _detection_pool = None
+    if pool is not None:
+        pool.shutdown(wait=wait, cancel_futures=not wait)
+
+
+atexit.register(shutdown_detection_pool)
 
 
 def analysis_dimensions(width: int, height: int) -> tuple[int, int]:
@@ -683,7 +696,7 @@ def bridge_face_dropouts(
             i += 1
             continue
         first, last = before or gap, after or gap
-        points = [(first.start_ms + t, x, y) for part in (before, after) if part is not None
+        points = [(part.start_ms + t, x, y) for part in (before, after) if part is not None
                   for t, x, y in (part.focus_path or [(0, *(
                       (part.people[0].cx, part.people[0].cy) if part.people else (.5, .5)))])]
         start = first.start_ms
@@ -1139,12 +1152,16 @@ def simplify_path(path: list[tuple[float, float, float]]) -> list[tuple[float, f
     Insert the point with the largest interpolation error until the path is
     accurate to 0.2% of the source or reaches FFmpeg's expression budget.
     """
-    keep = sorted({0, len(path) - 1})
+    if len(path) <= 2:
+        return list(path)
+    keep = [0, len(path) - 1]
     while len(keep) < MAX_PATH_KEYFRAMES:
         worst_error, worst_index = 0.002, None
         for a, b in zip(keep, keep[1:]):
             t0, x0, y0 = path[a]
             t1, x1, y1 = path[b]
+            if t1 == t0:
+                continue
             for i in range(a + 1, b):
                 t, x, y = path[i]
                 fraction = (t - t0) / (t1 - t0)
