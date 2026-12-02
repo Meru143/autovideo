@@ -829,7 +829,8 @@ class RenderingService:
             for shot in out_plan.shots:
                 alignment, y = caption_anchor(shot, src_w, src_h, target_width, target_height)
                 anchors.append((shot.end_ms, alignment, y))
-            anchors[-1] = (10**9, anchors[-1][1], anchors[-1][2])
+            if anchors:
+                anchors[-1] = (10**9, anchors[-1][1], anchors[-1][2])
 
         placer = None
         if request.caption_y is not None:
